@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f5f0eb;
+  --surface: #ffffff;
+  --ink: #1a1410;
+  --muted: #8a7d72;
+  --accent: #c0392b;
+  --accent2: #e8d5c4;
+  --border: rgba(26,20,16,.08);
+  --radius: 1.25rem;
+  --green: #22c55e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+}
+
+/* Dark mode for admin */
+.dark {
+  --bg: #0f0d0b;
+  --surface: #191512;
+  --surface2: #211e1a;
+  --ink: #f0e8de;
+  --muted: #7a6e64;
+  --border: rgba(240,232,222,.07);
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--muted);
+  border-radius: 3px;
+}
+
+/* Animation keyframes */
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-pulse {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.3s ease-out;
+}
+
+.animate-slideUp {
+  animation: slideUp 0.35s cubic-bezier(.22,1,.36,1);
+}
+
+/* Hide scrollbar */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Surface2 for dark mode */
+.dark .bg-\[var\(--surface2\)\] {
+  background: var(--surface2);
+}

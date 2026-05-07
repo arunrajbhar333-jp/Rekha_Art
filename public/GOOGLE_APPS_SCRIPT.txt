@@ -1,0 +1,202 @@
+/**
+ * REKHA ART — BACKEND v3 (Direct Image Upload)
+ * Google Apps Script — Code.gs
+ *
+ * SETUP INSTRUCTIONS:
+ * 1. Go to Google Drive and create a folder named "RekhaArt_Images"
+ * 2. Copy the Folder ID from the URL (it's the long string after /folders/)
+ * 3. Replace FOLDER_ID below with your folder ID
+ * 4. Create a Google Sheet with two sheets: "Products" and "Settings"
+ * 
+ * Sheet "Products" columns (Row 1 = headers):
+ *   ID | Name | Price | Images | Category | Description | Clicks
+ *
+ * Sheet "Settings" columns (Row 1 = headers):
+ *   UPI_ID | QR_LINK | WhatsApp
+ *   (Row 2 = your values)
+ *
+ * 5. Deploy as Web App:
+ *    - Execute as: Me
+ *    - Who has access: Anyone
+ */
+
+// ═══════════════════════════════════════════════════════════════════
+// IMPORTANT: Replace this with your Google Drive folder ID
+// ═══════════════════════════════════════════════════════════════════
+const FOLDER_ID = "YOUR_GOOGLE_DRIVE_FOLDER_ID_HERE";
+
+const SS       = SpreadsheetApp.getActiveSpreadsheet();
+const PRODUCTS = SS.getSheetByName("Products");
+const SETTINGS = SS.getSheetByName("Settings");
+
+// ── CORS output ───────────────────────────────────────────────────
+function corsOutput(data) {
+  return ContentService
+    .createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ── GET ───────────────────────────────────────────────────────────
+function doGet(e) {
+  const action = e && e.parameter && e.parameter.action;
+  if (action === "settings") return getSettings();
+  return getProducts();
+}
+
+function getProducts() {
+  const data    = PRODUCTS.getDataRange().getValues();
+  const headers = data[0];
+  const rows    = data.slice(1).filter(r => r[0] !== "");
+
+  const products = rows.map(row => {
+    let obj = {};
+    headers.forEach((h, i) => { obj[h] = row[i]; });
+
+    // Parse Images column → array of URLs
+    const raw = String(obj["Images"] || "");
+    obj["Images"] = raw
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    return obj;
+  });
+
+  return corsOutput(products);
+}
+
+function getSettings() {
+  const data = SETTINGS.getDataRange().getValues();
+  const s = {
+    upiId   : data[1] ? String(data[1][0]).trim() : "",
+    qrLink  : data[1] ? String(data[1][1]).trim() : "",
+    whatsapp: data[1] ? String(data[1][2]).trim() : ""
+  };
+  return corsOutput(s);
+}
+
+// ── POST ──────────────────────────────────────────────────────────
+function doPost(e) {
+  let params;
+  try { params = JSON.parse(e.postData.contents); }
+  catch (_) { return corsOutput({ status: "error", message: "Invalid JSON" }); }
+
+  if (params.action === "add")   return addProduct(params);
+  if (params.action === "track") return trackClick(params.id);
+  return corsOutput({ status: "error", message: "Unknown action" });
+}
+
+// ── Save Base64 Image to Google Drive ─────────────────────────────
+function saveImageToDrive(base64String, fileName) {
+  try {
+    // Remove data URL prefix if present
+    const base64Data = base64String.replace(/^data:image\/\w+;base64,/, "");
+    
+    // Determine content type
+    let contentType = "image/jpeg";
+    if (base64String.includes("data:image/png")) {
+      contentType = "image/png";
+    } else if (base64String.includes("data:image/gif")) {
+      contentType = "image/gif";
+    } else if (base64String.includes("data:image/webp")) {
+      contentType = "image/webp";
+    }
+    
+    // Decode base64
+    const blob = Utilities.newBlob(
+      Utilities.base64Decode(base64Data),
+      contentType,
+      fileName
+    );
+    
+    // Get the folder
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    
+    // Save file
+    const file = folder.createFile(blob);
+    
+    // Make file publicly accessible
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    
+    // Return direct view URL
+    const fileId = file.getId();
+    return "https://drive.google.com/uc?export=view&id=" + fileId;
+    
+  } catch (error) {
+    Logger.log("Error saving image: " + error.message);
+    return null;
+  }
+}
+
+// ── Add Product with Image Upload ─────────────────────────────────
+function addProduct(data) {
+  try {
+    const lastRow = PRODUCTS.getLastRow();
+    const newID   = "RA-" + String(100 + lastRow).padStart(3, "0");
+    
+    // data.images = array of base64 strings (up to 3)
+    const imageUrls = [];
+    const images = (data.images || []).slice(0, 3);
+    
+    for (let i = 0; i < images.length; i++) {
+      const base64 = images[i];
+      if (base64 && base64.length > 0) {
+        const fileName = newID + "_" + (i + 1) + "_" + Date.now() + ".jpg";
+        const url = saveImageToDrive(base64, fileName);
+        if (url) {
+          imageUrls.push(url);
+        }
+      }
+    }
+    
+    if (imageUrls.length === 0) {
+      return corsOutput({ status: "error", message: "No images could be saved" });
+    }
+    
+    const imagesStr = imageUrls.join(",");
+    
+    const newRow = [
+      newID,
+      data.name     || "",
+      data.price    || 0,
+      imagesStr,
+      data.category || "General",
+      data.desc     || "",
+      0
+    ];
+    
+    PRODUCTS.appendRow(newRow);
+    return corsOutput({ status: "success", id: newID });
+    
+  } catch (error) {
+    Logger.log("Error adding product: " + error.message);
+    return corsOutput({ status: "error", message: error.message });
+  }
+}
+
+// ── Track Click ───────────────────────────────────────────────────
+function trackClick(id) {
+  const data = PRODUCTS.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(id)) {
+      const cur = Number(data[i][6]) || 0;
+      PRODUCTS.getRange(i + 1, 7).setValue(cur + 1);
+      return corsOutput({ status: "tracked", clicks: cur + 1 });
+    }
+  }
+  return corsOutput({ status: "not_found" });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// DEPLOYMENT STEPS:
+// ═══════════════════════════════════════════════════════════════════
+// 1. Create a new Google Apps Script project
+// 2. Paste this code
+// 3. Replace FOLDER_ID with your Google Drive folder ID
+// 4. Click Deploy → New deployment
+// 5. Select "Web app"
+// 6. Set "Execute as" to "Me"
+// 7. Set "Who has access" to "Anyone"
+// 8. Click Deploy
+// 9. Copy the Web app URL and use it in your React app
+// ═══════════════════════════════════════════════════════════════════
